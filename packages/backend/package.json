@@ -101,7 +101,10 @@
     "format:check": "prettier --check \"src/**/*.ts\"",
     "format:fix": "prettier --write \"src/**/*.ts\"",
     "watch": "pnpm run generate && npx vite --mode development build -w",
-    "typecheck": "pnpm run generate && tsc --noEmit"
+    "typecheck": "pnpm run generate && tsc --noEmit",
+    "repro:generate-pnpm-exec": "pnpm exec openapi-typescript ../../api/openapi.yaml -o src-generated/openapi.ts",
+    "repro:vite-npx": "npx vite --version",
+    "repro:vite-pnpm-exec": "pnpm exec vite --version"
   },
   "dependencies": {
     "@ai-sdk/mcp": "^2.0.110",

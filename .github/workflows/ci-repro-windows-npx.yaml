@@ -1,5 +1,5 @@
-# Throwaway workflow: reproduce the Windows `npx openapi-typescript` failure.
-# Not meant to be merged.
+# Throwaway workflow: find which Node/npm versions break `npx <local bin>` on Windows,
+# and which commands of the repository are affected. Not meant to be merged.
 
 name: ci-repro-windows-npx
 
@@ -10,15 +10,27 @@ on:
   workflow_dispatch:
 
 jobs:
-  generate:
-    name: node ${{ matrix.node }} / ${{ matrix.invoke }}
+  cases:
+    name: ${{ matrix.label }}
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        node: ['24.22.3', '24.23.0']
-        invoke: [npx, pnpm-exec]
+        include:
+          # Node versions with their bundled npm
+          - { label: 'node 22 (bundled npm)', node: '22', npm: '' }
+          - { label: 'node 24.22.3 (bundled npm)', node: '24.22.3', npm: '' }
+          - { label: 'node 24.23.0 (bundled npm)', node: '24.23.0', npm: '' }
+          - { label: 'node current (bundled npm)', node: 'current', npm: '' }
+          # npm bisect on the last known good Node
+          - { label: 'node 24.22.3 + npm 11.20.0', node: '24.22.3', npm: '11.20.0' }
+          - { label: 'node 24.22.3 + npm 11.21.0', node: '24.22.3', npm: '11.21.0' }
+          - { label: 'node 24.22.3 + npm 11.21.1', node: '24.22.3', npm: '11.21.1' }
+          - { label: 'node 24.22.3 + npm 11.21.2', node: '24.22.3', npm: '11.21.2' }
+          - { label: 'node 24.22.3 + npm 11.21.3', node: '24.22.3', npm: '11.21.3' }
+          - { label: 'node 24.22.3 + npm 12.0.2', node: '24.22.3', npm: '12.0.2' }
+          - { label: 'node 24.22.3 + npm 12.2.3', node: '24.22.3', npm: '12.2.3' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -32,6 +44,10 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: 'pnpm'
 
+      - name: Install npm ${{ matrix.npm }}
+        if: ${{ matrix.npm != '' }}
+        run: npm install -g npm@${{ matrix.npm }}
+
       - name: Diagnostics
         run: |
           echo "ImageVersion: $env:ImageVersion"
@@ -39,32 +55,24 @@ jobs:
           echo "npm: $(npm -v)"
           echo "npx: $(npx --version)"
           echo "pnpm: $(pnpm -v)"
+          echo "npm script-shell: $(npm config get script-shell)"
           where.exe npx
           where.exe node
 
       - name: Execute pnpm
         run: pnpm install
 
-      - name: Show openapi-typescript shims
+      - name: Show shims
         run: |
-          foreach ($dir in @('node_modules/.bin', 'packages/backend/node_modules/.bin')) {
-            foreach ($ext in @('', '.cmd', '.ps1')) {
-              $shim = "$dir/openapi-typescript$ext"
+          foreach ($bin in @('openapi-typescript', 'vite', 'playwright', 'xvfb-maybe')) {
+            foreach ($dir in @('node_modules/.bin', 'packages/backend/node_modules/.bin', 'tests/playwright/node_modules/.bin')) {
+              $shim = "$dir/$bin.cmd"
               if (Test-Path $shim) {
                 echo "===== $shim"
                 Get-Content $shim
               }
             }
           }
-          if (Test-Path node_modules/openapi-typescript/bin/cli.js) { echo 'root package: present' } else { echo 'root package: MISSING' }
-          if (Test-Path packages/backend/node_modules/openapi-typescript) { echo 'backend package: present' } else { echo 'backend package: absent' }
 
-      - name: Generate (npx, as in CI)
-        if: ${{ matrix.invoke == 'npx' }}
-        working-directory: packages/backend
-        run: pnpm run generate
-
-      - name: Generate (pnpm exec)
-        if: ${{ matrix.invoke == 'pnpm-exec' }}
-        working-directory: packages/backend
-        run: pnpm exec openapi-typescript ../../api/openapi.yaml -o src-generated/openapi.ts
+      - name: Run cases
+        run: ./.github/ci-repro/run-cases.ps1 -Label '${{ matrix.label }}'
