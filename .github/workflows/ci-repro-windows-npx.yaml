@@ -1,0 +1,70 @@
+# Throwaway workflow: reproduce the Windows `npx openapi-typescript` failure.
+# Not meant to be merged.
+
+name: ci-repro-windows-npx
+
+on:
+  push:
+    branches:
+      - 'ci-repro/**'
+  workflow_dispatch:
+
+jobs:
+  generate:
+    name: node ${{ matrix.node }} / ${{ matrix.invoke }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24.22.3', '24.23.0']
+        invoke: [npx, pnpm-exec]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        name: Install pnpm
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: 'pnpm'
+
+      - name: Diagnostics
+        run: |
+          echo "ImageVersion: $env:ImageVersion"
+          echo "node: $(node -v)"
+          echo "npm: $(npm -v)"
+          echo "npx: $(npx --version)"
+          echo "pnpm: $(pnpm -v)"
+          where.exe npx
+          where.exe node
+
+      - name: Execute pnpm
+        run: pnpm install
+
+      - name: Show openapi-typescript shims
+        run: |
+          foreach ($dir in @('node_modules/.bin', 'packages/backend/node_modules/.bin')) {
+            foreach ($ext in @('', '.cmd', '.ps1')) {
+              $shim = "$dir/openapi-typescript$ext"
+              if (Test-Path $shim) {
+                echo "===== $shim"
+                Get-Content $shim
+              }
+            }
+          }
+          if (Test-Path node_modules/openapi-typescript/bin/cli.js) { echo 'root package: present' } else { echo 'root package: MISSING' }
+          if (Test-Path packages/backend/node_modules/openapi-typescript) { echo 'backend package: present' } else { echo 'backend package: absent' }
+
+      - name: Generate (npx, as in CI)
+        if: ${{ matrix.invoke == 'npx' }}
+        working-directory: packages/backend
+        run: pnpm run generate
+
+      - name: Generate (pnpm exec)
+        if: ${{ matrix.invoke == 'pnpm-exec' }}
+        working-directory: packages/backend
+        run: pnpm exec openapi-typescript ../../api/openapi.yaml -o src-generated/openapi.ts
